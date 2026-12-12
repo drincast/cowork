@@ -53,6 +53,26 @@ carpeta" en el README). Si no, usa `python /ruta/a/cowork.py` en su lugar.
    cowork end "implementacion del login y pruebas"
    ```
 
+   Si al final **no se usó el agente** o fue otro, corrígelo al cerrar:
+
+   ```bash
+   cowork end "resumen" --individual
+   cowork end "resumen" --agent "Claude ai" --model "claude-opus-5.5"
+   ```
+
+## Corregir agentes después
+
+`cowork agent list`, `add`, `edit`, `remove`, `set` y `clear` corrigen los agentes de la
+sesión abierta. Para una cerrada, agrega `--session <ID>` (el ID sale en `cowork list`):
+
+```bash
+cowork agent edit 1 --model "claude-opus-5.5" --session 166
+cowork agent clear --session 171      # queda como individual
+```
+
+No edites la base de datos a mano: el dato se guarda en dos tablas que deben coincidir.
+Más detalle en "Corregir los agentes de una sesión" del README.
+
 ## Reglas útiles
 
 - **Una sola sesión abierta por proyecto.** Si olvidaste cerrar una anterior,
@@ -63,6 +83,7 @@ carpeta" en el README). Si no, usa `python /ruta/a/cowork.py` en su lugar.
 - Si la base de datos no existe, cowork avisa en vez de crearla silenciosamente.
   Usa `cowork init` para crearla por primera vez, o
   `cowork init --db-path <ruta>` para elegir dónde vivirá (ej. disco externo).
+- Para pasar a una versión nueva de cowork, sigue la sección "Actualización" del README.
 - Consultas cuando quieras: `cowork list` (últimas sesiones),
   `cowork report --model` (tiempo por modelo/proyecto/mes; con varios modelos
   la sesión se reparte en partes iguales, `--full` da el tiempo completo),

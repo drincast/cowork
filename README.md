@@ -32,7 +32,7 @@ Requiere **Python 3.8+**. Sin dependencias externas.
 
 ```bash
 # Clona el repo
-git clone https://github.com/drincastX/cowork.git
+git clone https://github.com/drincast/cowork.git
 
 # Úsalo directamente
 python cowork.py start "Claude Code" "claude-opus-4-8"
@@ -51,7 +51,7 @@ python -m pipx ensurepath        # abre una terminal nueva después
 pipx install .
 ```
 
-A partir de ahí, `cowork ...` funciona desde cualquier carpeta. Para actualizar tras cambios: `pipx install . --force`.
+A partir de ahí, `cowork ...` funciona desde cualquier carpeta. Para pasar a una versión nueva, ver [Actualización](#actualización).
 
 ### Alternativa sin pipx: lanzadores en `bin/`
 
@@ -85,6 +85,44 @@ cowork status
 ### Mover la base de datos (`WORKLOG_HOME`)
 
 Por defecto la BD vive en `~/.worklog/worklog.db`. Si quieres llevarla en un disco externo o carpeta sincronizada (para usarla desde varios equipos), define la variable `WORKLOG_HOME` apuntando a esa carpeta, o fija la ruta con `cowork config set-db <ruta>`. Ver la sección **Configuración e identidad**.
+
+---
+
+## Actualización
+
+Tus sesiones viven en la base de datos, fuera del repo: actualizar el programa no las borra.
+
+1. **Mira qué versión tienes** con `cowork --version`. Si da error, es anterior a la 0.2.0.
+
+2. **Haz una copia de la BD.** `cowork config` muestra su ruta (`BD efectiva`); copia ese archivo
+   a otro lugar.
+
+3. **Trae los cambios y actualiza**, desde la carpeta del repo:
+
+   ```bash
+   git pull
+   pipx install . --force     # solo si lo instalaste con pipx
+   ```
+
+   Con los lanzadores de `bin/` o `python cowork.py` basta el `git pull`: usan el código del repo.
+
+4. **Comprueba la versión** en una terminal nueva con `cowork --version`. Si sigue saliendo la
+   anterior, puede haber más de una instalación en el `PATH`; se usa la primera de la lista:
+
+   ```bash
+   where.exe cowork     # Windows
+   which -a cowork      # Linux / macOS
+   ```
+
+5. **Solo si vienes de una versión anterior a la 0.3.0**, migra los agentes de las sesiones antiguas:
+
+   ```bash
+   cowork migrate agents           # vista previa: no escribe nada
+   cowork migrate agents --apply   # migra (hace copia de seguridad antes)
+   ```
+
+Si compartes la BD entre varios equipos, actualiza cowork en todos. Si la BD tiene un esquema más
+nuevo que tu versión, cowork avisa y no registra nada hasta que actualices.
 
 ---
 
@@ -128,6 +166,38 @@ iguales** entre ellos (1 h con 3 modelos → 20 min cada uno), así la columna s
 real. Con `--full`, cada modelo suma la duración completa (tiempo de presencia; la columna
 no es sumable).
 
+### Corregir los agentes de una sesión
+
+Si al final no usaste el agente con el que abriste la sesión, o usaste otro, corrígelo al cerrar:
+
+```bash
+cowork end "resumen" --individual                                       # sin agentes
+cowork end "resumen" --agent "Claude ai" --model "claude-opus-5.5"      # reemplaza los agentes
+```
+
+O en cualquier momento con `cowork agent`:
+
+```bash
+cowork agent list                                # agentes numerados de la sesión
+cowork agent add "Claude ai" "claude-opus-5.5"   # agrega; si el agente ya está, le suma el modelo
+cowork agent edit 1 --model "claude-opus-5.5"    # cambia los modelos del agente 1 (--name: su nombre)
+cowork agent remove 2                            # quita el agente 2 (--model X: solo ese modelo)
+cowork agent set "A, B" "[m1], [m2, m3]"         # reemplaza todos (mismo formato que start)
+cowork agent clear                               # quita todos: queda individual
+```
+
+Actúan sobre la sesión abierta del proyecto. Para una **sesión cerrada**, agrega `--session <ID>`
+con el ID que muestra `cowork list`; sirve también para sesiones de otros proyectos:
+
+```bash
+cowork agent clear --session 171
+```
+
+Cada cambio muestra cómo estaba y cómo quedó (`Antes` / `Después`). No hace falta editar la BD a
+mano, y conviene no hacerlo: el dato se guarda en dos tablas que deben coincidir.
+
+### Migrar sesiones antiguas
+
 **Sesiones registradas antes de la v0.3.0:** se migran a la tabla nueva con
 
 ```bash
@@ -137,6 +207,8 @@ cowork migrate agents --apply   # migra (hace copia de seguridad de la BD antes)
 
 Es idempotente: se puede repetir sin duplicar. Mientras una sesión no esté migrada, se
 muestra con su texto original.
+
+### Sesión anterior sin cerrar
 
 Si olvidaste cerrar una sesión anterior:
 
@@ -206,7 +278,8 @@ python cowork.py init --db-path "D:\datos\worklog.db"  # crea la BD en la ruta i
 - **Fase 7 completada** — pausas de sesión (`pause` / `resume`); la duración se calcula como tiempo neto, sin el tiempo pausado.
 - **Fase 8 completada** — versión visible (`--version`, `-h` y `status` muestran `cowork version 0.2.0`); versión dinámica en `pyproject.toml` desde `cowork.__version__`.
 - **Fase 9 completada** — registro estructurado de agentes/modelos por sesión (tabla `session_agents`), `cowork migrate agents`, reparto de tiempo por modelo en `report --model` (versión 0.3.0).
-- Siguiente: Fase 10 (edición de sesión abierta: `cowork agent add`). La publicación en PyPI es la Fase 14 (ver `docs/PLAN.md`).
+- **Fase 10 completada** — edición de los agentes de una sesión, abierta o cerrada (`cowork agent`, `end --individual`, `end --agent`) y guía de actualización (versión 0.4.0).
+- Siguiente: Fase 11 (pruebas automatizadas). La publicación en PyPI es la Fase 14 (ver `docs/PLAN.md`).
 
 ---
 

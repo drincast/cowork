@@ -17,7 +17,7 @@
 - [x] **Fase 7** — Sistema de pausas · completada en sesión 12 (2026-09-18)
 - [x] **Fase 8** — Versión visible de cowork (`--version`, `-h` y `status`) · completada en sesión 13 (2026-09-21)
 - [x] **Fase 9** — Registro estructurado de agentes/modelos por sesión (multi-agente) · completada en sesión 14 (2026-10-19)
-- [ ] **Fase 10** — Edición de sesión abierta
+- [x] **Fase 10** — Edición de los agentes de una sesión · completada en sesión 15 (2026-12-12)
 - [ ] **Fase 11** — Pruebas automatizadas
 - [ ] **Fase 12** — Normalización de agentes y modelos (tablas + FK)
 - [ ] **Fase 13** — Extras
@@ -355,25 +355,29 @@ leer y escribir la BD sin perder datos.
 
 ---
 
-## Fase 10 — Edición de sesión abierta
+## Fase 10 — Edición de los agentes de una sesión
 
-**Estado:** ⬜ Pendiente · depende de la Fase 9 (`session_agents`)
+**Estado:** ✅ Completada (sesión 15 · 2026-12-12) · sin cambios de esquema · sube a **v0.4.0**
 
-**Objetivo:** permitir agregar o corregir agente/modelo de la sesión activa cuando se
-suma un participante a mitad de camino, sin cerrar y reabrir sesión. Alcance: **solo la
-sesión abierta actual**, no sesiones ya cerradas.
+**Objetivo:** agregar, modificar o quitar agentes/modelos de una sesión sin tocar la BD a mano.
+Al hacer `start` no siempre se sabe si se usará un agente. El alcance original (solo la sesión
+abierta) se amplió a **sesiones cerradas**, porque la corrección suele hacerse al terminar o después.
 
 Checklist de tareas:
 
-- [ ] Comando `cowork agent add <agente> [modelo]`: agrega la siguiente posición a
-      `session_agents` de la sesión abierta.
-- [ ] Comando `cowork agent list`: muestra los pares agente/modelo actuales de la sesión
-      abierta, con su posición.
-- [ ] Evaluar si además se ofrece corregir/eliminar un par ya agregado por error (ej.
-      `cowork agent remove <posicion>`).
+- [x] `cowork agent list|add|edit|remove|set|clear`: actúa sobre la sesión abierta o, con
+      `--session <ID>`, sobre cualquiera. Sin sesión abierta avisa y sugiere el ID de la última.
+- [x] `cowork end --individual` y `cowork end --agent ... [--model ...]`: corrigen al cerrar. Se
+      validan antes de cerrar; ante un error la sesión sigue abierta.
+- [x] `replace_participants()`: único punto de edición; actualiza `session_agents` y el texto de
+      `sessions` en la misma transacción para que nunca difieran.
+- [x] Pruebas en `tests/test_agents.py` sobre una BD temporal aislada.
+- [x] Sección "Actualización" en el README.
+- [x] Corregidas en la BD real las 10 sesiones cuyas tablas diferían por ediciones manuales
+      (166, 171, 178, 187, 198 y 204 a 208): 0 diferencias y mismo total en `report`.
 
-**Criterio de aceptación:** se puede agregar un agente/modelo a mitad de una sesión
-abierta y queda reflejado correctamente en `session_agents` y en `status`.
+**Criterio de aceptación:** se pueden agregar, modificar y quitar agentes en una sesión abierta o
+cerrada; `status`, `list`, `report` y `export` reflejan el cambio y ambas tablas coinciden.
 
 ---
 
