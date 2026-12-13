@@ -18,7 +18,7 @@
 - [x] **Fase 8** — Versión visible de cowork (`--version`, `-h` y `status`) · completada en sesión 13 (2026-09-21)
 - [x] **Fase 9** — Registro estructurado de agentes/modelos por sesión (multi-agente) · completada en sesión 14 (2026-10-19)
 - [x] **Fase 10** — Edición de los agentes de una sesión · completada en sesión 15 (2026-12-12)
-- [ ] **Fase 11** — Pruebas automatizadas
+- [x] **Fase 11** — Pruebas automatizadas · completada en sesión 15 (2026-12-12)
 - [ ] **Fase 12** — Normalización de agentes y modelos (tablas + FK)
 - [ ] **Fase 13** — Extras
 - [ ] **Fase 14** — Publicación en PyPI (final)
@@ -383,19 +383,26 @@ cerrada; `status`, `list`, `report` y `export` reflejan el cambio y ambas tablas
 
 ## Fase 11 — Pruebas automatizadas
 
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Completada (sesión 15 · 2026-12-12) · solo pruebas y documentación; la versión sigue en 0.4.0
 
 **Objetivo:** blindar el core antes de seguir agregando funcionalidad. Tras las Fases 5,
 7 y 9 (migraciones y cambios de esquema), conviene tener una red de seguridad.
 
 Checklist de tareas:
 
-- [ ] Suite con `unittest` o `pytest` en `tests/`, ejecutable sobre una BD temporal aislada.
-- [ ] Cubrir el ciclo `start`/`end`/`status`, cálculo de duración, resolución de BD por capas
+- [x] Suite en `tests/`, ejecutable sobre una BD temporal aislada. **Decidido:** `unittest` y no
+      `pytest`, por la regla de usar solo la biblioteca estándar.
+- [x] Base común `tests/helpers.py` (`CoworkTestCase`): carpetas, BD, remoto git y reloj simulados.
+- [x] Cubrir el ciclo `start`/`end`/`status`, cálculo de duración, resolución de BD por capas
       y resolución de identidad (`.cowork` / remoto git / ruta).
-- [ ] Cubrir los casos de Fase 5: BD ausente (avisar y parar) y sesión individual (agente null).
-- [ ] Cubrir pausas (Fase 7) y registro multi-agente (Fase 9), incluyendo la migración.
-- [ ] Cubrir `--version` y la línea de versión en `status` (Fase 8).
+- [x] Cubrir los casos de Fase 5: BD ausente (avisar y parar) y sesión individual (agente null).
+- [x] Cubrir pausas (Fase 7) y registro multi-agente (Fase 9), incluyendo la migración.
+- [x] Cubrir `--version` y la línea de versión en `status` (Fase 8).
+- [x] Cubrir `report`, `export` y la migración de una BD con el esquema antiguo.
+- [x] Guía paso a paso: `docs/guides/automated-tests.md`.
+
+**Criterio de aceptación:** `python -m unittest discover tests` pasa sin tocar la BD real, y falla
+si se rompe a propósito un comportamiento cubierto.
 
 ---
 

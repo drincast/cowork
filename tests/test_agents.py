@@ -1,20 +1,12 @@
 """Pruebas de edición de agentes de una sesión (Fase 10).
 
-Usan una BD temporal aislada (WORKLOG_HOME); nunca tocan la BD real.
+Ejecutar desde la raíz del repo:
+    python -m unittest discover tests -p test_agents.py
 """
 
-import contextlib
-import io
-import os
-import sys
-import tempfile
 import unittest
-from pathlib import Path
-from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-import cowork  # noqa: E402
+from helpers import CoworkTestCase, cowork
 
 
 class TextoTest(unittest.TestCase):
@@ -34,75 +26,11 @@ class TextoTest(unittest.TestCase):
                 self.assertEqual(cowork.participants_to_text(pairs), (agent, model))
 
 
-class AgentsTest(unittest.TestCase):
+class AgentsTest(CoworkTestCase):
 
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        proyecto = Path(tmp.name) / "proyecto"
-        proyecto.mkdir()
-        for p in (
-            mock.patch.dict(os.environ, {"WORKLOG_HOME": str(Path(tmp.name) / "datos")}),
-            mock.patch.object(cowork, "current_path", lambda: str(proyecto)),
-            mock.patch.object(cowork, "git_remote", lambda d: None),
-            mock.patch.object(cowork, "find_marker", self._marker(proyecto)),
-        ):
-            p.start()
-            self.addCleanup(p.stop)
-        # `with conn` no cierra la conexión; en Windows eso impediría borrar la BD.
-        abrir = cowork.open_db
-
-        def abrir_y_cerrar_al_final(*args, **kwargs):
-            conn = abrir(*args, **kwargs)
-            self.addCleanup(conn.close)
-            return conn
-
-        p = mock.patch.object(cowork, "open_db", abrir_y_cerrar_al_final)
-        p.start()
-        self.addCleanup(p.stop)
+        super().setUp()
         self.run_ok("init", "Prueba")
-
-    @staticmethod
-    def _marker(proyecto):
-        # Solo el marcador del proyecto temporal, sin subir a carpetas reales.
-        original = cowork.find_marker
-        return lambda start: (
-            original(str(proyecto)) if (proyecto / ".cowork").exists() else (None, None)
-        )
-
-    def run_cli(self, *argv):
-        out = io.StringIO()
-        code = 0
-        args = cowork.build_parser().parse_args(argv)
-        with contextlib.redirect_stdout(out):
-            try:
-                args.func(args)
-            except SystemExit as e:
-                code = e.code
-        return code, out.getvalue()
-
-    def run_ok(self, *argv):
-        code, out = self.run_cli(*argv)
-        self.assertEqual(code, 0, out)
-        return out
-
-    def run_error(self, *argv):
-        antes = self.volcado()
-        code, out = self.run_cli(*argv)
-        self.assertEqual(code, 1, out)
-        self.assertEqual(self.volcado(), antes, "un error no debe escribir")
-        return out
-
-    def query(self, sql, *params):
-        conn = cowork.open_db()
-        try:
-            return [tuple(r) for r in conn.execute(sql, params)]
-        finally:
-            conn.close()
-
-    def volcado(self):
-        return (self.query("SELECT * FROM sessions"),
-                self.query("SELECT * FROM session_agents"))
 
     def assertPairs(self, pairs, sid=1):
         """Los pares son los esperados y ambas tablas coinciden."""
@@ -131,9 +59,9 @@ class AgentsTest(unittest.TestCase):
 
     def test_add_repetido_no_escribe(self):
         self.run_ok("start", "A", "m1")
-        antes = self.volcado()
+        antes = self.dump()
         self.assertIn("Ya estaba", self.run_ok("agent", "add", "A", "m1"))
-        self.assertEqual(self.volcado(), antes)
+        self.assertEqual(self.dump(), antes)
 
     def test_edit(self):
         self.run_ok("start", "A, B", "[m1], [m2]")
@@ -178,11 +106,11 @@ class AgentsTest(unittest.TestCase):
 
     def test_conserva_added_at(self):
         self.run_ok("start", "A", "m1")
-        with mock.patch.object(cowork, "now_iso", lambda: "2030-01-01T00:00:00-05:00"):
-            self.run_ok("agent", "add", "B", "m2")
+        self.advance(30)
+        self.run_ok("agent", "add", "B", "m2")
         fechas = dict(self.query("SELECT agent, added_at FROM session_agents"))
-        self.assertNotEqual(fechas["A"], fechas["B"])
-        self.assertEqual(fechas["B"], "2030-01-01T00:00:00-05:00")
+        self.assertEqual(fechas, {"A": "2026-01-10T09:00:00-05:00",
+                                  "B": "2026-01-10T09:30:00-05:00"})
 
     # --- agent: sesión cerrada y datos antiguos ----------------------------
 
@@ -195,22 +123,16 @@ class AgentsTest(unittest.TestCase):
         self.assertPairs([])
         self.assertEqual(self.query("SELECT summary FROM sessions"), [("listo",)])
 
-    def _sql(self, sql):
-        conn = cowork.open_db()
-        conn.execute(sql)
-        conn.commit()
-        conn.close()
-
     def test_sin_filas_parte_del_texto(self):
         self.run_ok("start", "A", "m1")
-        self._sql("DELETE FROM session_agents")
+        self.execute("DELETE FROM session_agents")
         self.run_ok("agent", "add", "B", "m2")
         self.assertPairs([("A", "m1", 1), ("B", "m2", 2)])
 
     def test_texto_ambiguo_solo_set_o_clear(self):
         self.run_ok("start", "A", "m1")
-        self._sql("DELETE FROM session_agents")
-        self._sql("UPDATE sessions SET agent = 'A, B', model = 'm1'")
+        self.execute("DELETE FROM session_agents")
+        self.execute("UPDATE sessions SET agent = 'A, B', model = 'm1'")
         self.assertIn("ambiguo", self.run_ok("agent", "list"))
         self.run_error("agent", "add", "C")
         self.run_ok("agent", "set", "A, B", "[m1], []")
@@ -218,7 +140,7 @@ class AgentsTest(unittest.TestCase):
 
     def test_repara_tablas_que_difieren(self):
         self.run_ok("start", "A", "m1")
-        self._sql("UPDATE sessions SET agent = '', model = ''")
+        self.execute("UPDATE sessions SET agent = '', model = ''")
         self.run_ok("agent", "set", "A", "m1")
         self.assertPairs([("A", "m1", 1)])
 
