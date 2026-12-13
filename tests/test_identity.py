@@ -61,6 +61,73 @@ class IdentidadTest(CoworkTestCase):
         self.assertEqual(len(self.proyectos()), 2)
 
 
+class CarpetaPersonalTest(CoworkTestCase):
+    """Fase 11.5: la carpeta personal no es un proyecto."""
+
+    ESCRITURA = (["init"], ["init", "X"], ["start"], ["start", "--force"])
+    CONSULTA = (["status"], ["list"], ["report", "--this"], ["export"])
+
+    def marcar_personal(self):
+        """Deja la carpeta personal como la dejaba una versión anterior: con
+        marcador y proyecto registrado."""
+        self.run_ok("init", "Otro")              # crea la BD
+        self.execute("INSERT INTO projects (path, name, created_at, uid) VALUES (?, ?, ?, ?)",
+                     str(self.home), "Personal", "2026-01-01T09:00:00-05:00", "uid-personal")
+        self.marcador = cowork.write_marker(str(self.home), "uid-personal", "Personal")
+
+    def test_en_la_carpeta_personal_sin_marcador(self):
+        self.go_to("home")
+        for c in self.ESCRITURA:
+            with self.subTest(c=c):
+                self.assertIn("no es un proyecto", self.run_error(*c))
+        self.assertFalse((self.home / ".cowork").exists())
+        self.assertFalse(self.db.exists())
+
+    def test_marcador_personal_para_al_escribir(self):
+        self.marcar_personal()
+        uid = self.query("SELECT uid FROM projects WHERE name = 'Otro'")[0][0]
+        for carpeta in ("home", "home/repos/nuevo"):
+            self.go_to(carpeta)
+            for c in (*self.ESCRITURA, ["init", "--link", uid]):
+                with self.subTest(carpeta=carpeta, c=c):
+                    self.assertIn(str(self.marcador), self.run_error(*c))
+        self.assertFalse((self.cwd / ".cowork").exists())
+
+    def test_consultas_avisan_y_siguen(self):
+        self.marcar_personal()
+        self.go_to("home/repos/nuevo")
+        for c in self.CONSULTA:
+            with self.subTest(c=c):
+                out = self.run_ok(*c)
+                self.assertIn(f"{self.marcador}", out)
+        self.assertNotIn("Aviso", self.run_ok("report"))     # global: no usa el proyecto
+
+    def test_proyecto_con_su_marcador_no_se_ve_afectado(self):
+        self.marcar_personal()
+        self.go_to("home/repos/propio")
+        cowork.write_marker(str(self.cwd), "uid-propio", "Propio")
+        self.go_to("home/repos/propio/src")
+        self.run_ok("start")
+        self.assertNotIn("Aviso", self.run_ok("status"))
+        self.assertEqual(self.query(
+            "SELECT p.uid FROM sessions s JOIN projects p ON p.id = s.project_id"),
+            [("uid-propio",)])
+
+    def test_al_borrar_el_marcador_funciona(self):
+        self.marcar_personal()
+        self.go_to("home/repos/nuevo")
+        self.marcador.unlink()
+        self.run_ok("start")
+        self.assertIn("Proyecto  : nuevo", self.run_ok("status"))
+
+    def test_db_path_no_guarda_nada(self):
+        self.go_to("home")
+        nueva = self.tmp / "nueva.db"
+        self.run_error("init", "--db-path", str(nueva))
+        self.assertFalse(nueva.exists())
+        self.assertFalse(cowork.get_config_path().exists())
+
+
 class RemotoGitTest(CoworkTestCase):
 
     def test_https_y_ssh_son_el_mismo_repo(self):

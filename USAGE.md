@@ -88,6 +88,9 @@ Más detalle en "Corregir los agentes de una sesión" del README.
   `cowork report --model` (tiempo por modelo/proyecto/mes; con varios modelos
   la sesión se reparte en partes iguales, `--full` da el tiempo completo),
   `cowork export` (genera `WORKLOG.md` versionable).
+- Si `cowork export` para porque el archivo no lo generó cowork, no uses `--force` sin
+  consultarlo con el usuario: puede ser un historial que no está en la BD.
+- No ejecutes `init` ni `start` en la carpeta personal: no es un proyecto y cowork para.
 
 ## Recomendación para el agente
 

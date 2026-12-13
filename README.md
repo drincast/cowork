@@ -146,7 +146,12 @@ python cowork.py list -n 10                          # últimas sesiones del pro
 python cowork.py report --model                      # tiempo agregado por modelo (o --project / --month / --this (datos del proyecto actual, carpeta de proyecto))
 python cowork.py report --model --full               # tiempo completo de cada sesión a cada modelo (no sumable)
 python cowork.py export                              # genera WORKLOG.md desde la BD
+python cowork.py export --force                      # reemplaza un archivo protegido, guardando antes una copia
 ```
+
+`export` (también con `--path`) avisa y para si el archivo de destino no lo generó cowork, o si
+quedaría vacío porque el proyecto no tiene sesiones cerradas. Con `--force` lo reemplaza y guarda
+antes una copia `<archivo>.bak-AAAAMMDD-HHMMSS` en la misma carpeta.
 
 ### Varios agentes y modelos en una sesión
 
@@ -253,6 +258,8 @@ python cowork.py init --db-path "D:\datos\worklog.db"  # crea la BD en la ruta i
 
 > **Commitea el archivo `.cowork`.** Es una etiqueta de identidad (como `.git`), no guarda datos de sesiones. Versionarlo hace que el mismo proyecto cuente igual desde cualquier equipo, disco o usuario. Si dos proyectos comparten nombre, `init` avisa y puedes asociarlos con `cowork init --link <uid>`.
 
+**La carpeta personal no es un proyecto.** El marcador se busca hacia arriba, así que un `.cowork` en tu carpeta personal (`C:\Users\<usuario>`, `~`) capturaría el tiempo de cualquier proyecto de dentro que no tenga el suyo. `init` y `start` avisan y paran en ese caso e indican qué archivo borrar; los comandos de consulta avisan y continúan.
+
 ---
 
 ## Documentación
@@ -281,7 +288,8 @@ python cowork.py init --db-path "D:\datos\worklog.db"  # crea la BD en la ruta i
 - **Fase 9 completada** — registro estructurado de agentes/modelos por sesión (tabla `session_agents`), `cowork migrate agents`, reparto de tiempo por modelo en `report --model` (versión 0.3.0).
 - **Fase 10 completada** — edición de los agentes de una sesión, abierta o cerrada (`cowork agent`, `end --individual`, `end --agent`) y guía de actualización (versión 0.4.0).
 - **Fase 11 completada** — suite de pruebas automatizadas con `unittest` (`python -m unittest discover tests`).
-- Siguiente: Fase 11.5 (protección del export y de la carpeta personal). La publicación en PyPI es la Fase 14 (ver `docs/PLAN.md`).
+- **Fase 11.5 completada** — `export` no reemplaza archivos que no generó (salvo `--force`, con copia) y la carpeta personal no se usa como proyecto (versión 0.4.1).
+- Siguiente: Fase 12 (normalización de agentes y modelos). La publicación en PyPI es la Fase 14 (ver `docs/PLAN.md`).
 
 ---
 
