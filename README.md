@@ -281,7 +281,7 @@ python cowork.py init --db-path "D:\datos\worklog.db"  # crea la BD en la ruta i
 - **Fase 9 completada** — registro estructurado de agentes/modelos por sesión (tabla `session_agents`), `cowork migrate agents`, reparto de tiempo por modelo en `report --model` (versión 0.3.0).
 - **Fase 10 completada** — edición de los agentes de una sesión, abierta o cerrada (`cowork agent`, `end --individual`, `end --agent`) y guía de actualización (versión 0.4.0).
 - **Fase 11 completada** — suite de pruebas automatizadas con `unittest` (`python -m unittest discover tests`).
-- Siguiente: Fase 12 (normalización de agentes y modelos). La publicación en PyPI es la Fase 14 (ver `docs/PLAN.md`).
+- Siguiente: Fase 11.5 (protección del export y de la carpeta personal). La publicación en PyPI es la Fase 14 (ver `docs/PLAN.md`).
 
 ---
 

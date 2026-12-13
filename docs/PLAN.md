@@ -19,6 +19,7 @@
 - [x] **Fase 9** — Registro estructurado de agentes/modelos por sesión (multi-agente) · completada en sesión 14 (2026-10-19)
 - [x] **Fase 10** — Edición de los agentes de una sesión · completada en sesión 15 (2026-12-12)
 - [x] **Fase 11** — Pruebas automatizadas · completada en sesión 15 (2026-12-12)
+- [ ] **Fase 11.5** — Protección del export y de la carpeta personal
 - [ ] **Fase 12** — Normalización de agentes y modelos (tablas + FK)
 - [ ] **Fase 13** — Extras
 - [ ] **Fase 14** — Publicación en PyPI (final)
@@ -406,6 +407,67 @@ si se rompe a propósito un comportamiento cubierto.
 
 ---
 
+## Fase 11.5 — Protección del export y de la carpeta personal
+
+**Estado:** ⬜ Pendiente (análisis 2026-12-12) · sin cambios de esquema · sube a **v0.4.1**
+
+**Objetivo:** que cowork no pueda borrar un historial que no generó ni registrar tiempo en un
+proyecto equivocado. Va antes de la Fase 12 porque evita perder datos.
+
+**Origen:** en `iachatexporter-extension` no salía el resumen. El proyecto está registrado pero
+sin sesiones: su historial es del sistema anterior (Markdown) y nunca se importó. Al analizarlo
+se encontraron dos problemas:
+
+- `cowork export` sobrescribe `WORKLOG.md` sin avisar. Reproducido con una copia de ese
+  archivo: 2 sesiones reemplazadas por un archivo con 0.
+- Hay un `.cowork` en la carpeta personal (`C:\Users\Ruben`), creado al ejecutar cowork ahí.
+  Como el marcador se busca hacia arriba, el tiempo de cualquier proyecto dentro de esa carpeta
+  que no tenga el suyo iría al proyecto "Ruben". No ha causado daños: tiene 0 sesiones.
+
+### Proteger `export` (también con `--path`)
+
+| El archivo de destino... | Comportamiento |
+|---|---|
+| no existe | Se crea, como hoy |
+| lo generó cowork y hay sesiones | Se actualiza, como hoy |
+| lo generó cowork y no hay sesiones | Avisa y para |
+| no lo generó cowork | Avisa y para |
+
+- [ ] Aplicar la tabla en `cmd_export`. Un archivo es propio si contiene la línea
+      ``Generado por `cowork export` `` que ya se escribe.
+- [ ] `export --force`: lo reemplaza, guardando antes una copia `<archivo>.bak-AAAAMMDD-HHMMSS`.
+
+### Mensaje más claro
+
+- [ ] Si el proyecto no tiene sesiones cerradas y hay un `WORKLOG.md` que no generó cowork,
+      `status` y `report --this` avisan de que ese historial no está en la BD.
+
+### La carpeta personal no es un proyecto
+
+La carpeta personal es la del usuario que ejecuta cowork, obtenida con `Path.home()`; nunca una
+ruta fija. **Decidido:** avisar y parar, en vez de ignorar el marcador en silencio: un `.cowork`
+que existe pero no hace nada sería una regla oculta. `find_marker()` no cambia.
+
+- [ ] `init` (también con `--link`) y `start` avisan y paran en dos casos: si se ejecutan justo en
+      la carpeta personal, o si el marcador encontrado es el de esa carpeta. El mensaje indica
+      qué archivo borrar. Un proyecto con su propio `.cowork` no se ve afectado.
+- [ ] `init --db-path` lo valida antes de guardar la ruta o crear la BD.
+- [ ] `status` y los demás comandos de consulta muestran el aviso, pero no paran.
+- [ ] Limpieza opcional, con OK del usuario: borrar `C:\Users\Ruben\.cowork` y el proyecto
+      "Ruben" de la BD.
+
+### Pruebas y documentación
+
+- [ ] Pruebas con `CoworkTestCase`: cada fila de la tabla, `--force` con su copia, los avisos, y
+      la carpeta personal con y sin marcador previo.
+- [ ] README (`export --force`), `ARCHITECTURE.md` (§7, §8 y §11.3) y DEVLOG.
+
+**Criterio de aceptación:** ningún `export` sin `--force` reemplaza un archivo que cowork no
+generó; ningún `start` registra tiempo en un proyecto identificado por el marcador de la carpeta
+personal.
+
+---
+
 ## Fase 12 — Normalización de agentes y modelos (tablas + FK)
 
 **Estado:** ⬜ Pendiente · **cambio grande** (toca esquema, migración y varias consultas)
@@ -438,6 +500,9 @@ por FK; `report --model` sigue dando los mismos totales que antes de la migraci�
 Checklist de tareas candidatas:
 
 - [ ] **Import del histórico:** parsear el `WORKLOG.md` actual (3 sesiones) y cargarlo en SQLite, para no perder el registro previo.
+      También pendiente: `iachatexporter-extension` (`WORKLOG.md` en su rama `dev`), con 2
+      sesiones. Sus datos no cuadran: dice "5 sessions", y la de 11:40 a 13:00 figura con 140 min
+      cuando son 80. Confirmar los tiempos con el usuario antes de cargarlas.
 - [ ] Binario standalone con PyInstaller para máquinas sin Python.
 - [ ] Export adicional a CSV/JSON para análisis externo.
 
