@@ -5,6 +5,35 @@ Archivo muestra lo más actual al inicio.
 
 ---
 
+## 2026-12-12 | Sesión 15 | Fase 10 — Edición de los agentes de una sesión
+
+### Análisis previo
+
+El usuario corregía los agentes directamente en la BD cuando abría una sesión con agente y al
+final no lo usaba. Al comparar las dos tablas (solo lectura, 231 sesiones) aparecieron 10 que no
+coinciden: en 171 y 178 se vació el texto de `sessions` pero quedaron las filas de
+`session_agents`; en 166, 187, 198 y 204 a 208 el modelo se corrigió en una sola tabla. El plan
+solo cubría la sesión abierta; se amplió a sesiones cerradas y al cierre.
+
+### Implementado
+
+- `cowork agent list|add|edit|remove|set|clear [--session ID]`, con salida `Antes` / `Después`.
+- `cowork end --individual` y `cowork end --agent ... [--model ...]`.
+- `replace_participants()` como único punto de edición de ambas tablas y
+  `participants_to_text()`, inverso del parser.
+- README: sección "Actualización" y URL de clonado corregida (apuntaba a un repositorio
+  inexistente). Versión 0.4.0, sin cambios de esquema.
+
+### Verificación
+
+- `python -m unittest discover tests`: 52 pruebas (20 nuevas).
+- Recorrido en un entorno aislado (`WORKLOG_HOME` temporal).
+- Las 10 correcciones, ensayadas sobre una copia y aplicadas después en la BD real (copia previa
+  `worklog.db.bak-20261212-181707`): 0 diferencias entre tablas, `integrity_check` ok y `report`
+  con el mismo total (230 sesiones cerradas, 35190.8 min).
+
+---
+
 ## 2026-10-19 | Sesión 14 | Fase 9 — Registro estructurado de agentes/modelos (multi-agente)
 
 ### Análisis previo

@@ -18,7 +18,7 @@ from pathlib import Path
 # Fuente única de verdad de la versión (Fase 8). pyproject.toml la lee de aquí
 # vía version = {attr = "cowork.__version__"}; al liberar una versión nueva
 # solo se edita esta línea.
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 # Versión del esquema de la BD (Fase 9), guardada en PRAGMA user_version.
 # Si la BD trae un esquema más nuevo que este, los comandos que escriben paran.
@@ -505,7 +505,7 @@ _MODEL_GROUP = re.compile(r"\[([^\[\]]*)\]")
 
 AMBIGUOUS_HELP = (
     "Con varios agentes, indica un grupo de modelos por agente, en el mismo orden:\n"
-    '  cowork start "Claude ai, Hostgator ai" "[claude-sonnet-5], [gpt-5.6, grok-4.6]"'
+    '  {comando} "Claude ai, Hostgator ai" "[claude-sonnet-5], [gpt-5.6, grok-4.6]"'
 )
 
 
@@ -610,6 +610,62 @@ def add_participants(conn, session_id: int, pairs, added_at: str) -> None:
     )
 
 
+def renumber(pairs) -> list:
+    """Deja las posiciones consecutivas desde 1, conservando el orden."""
+    orden = {p: i for i, p in enumerate(sorted({p for _, _, p in pairs}), start=1)}
+    return sorted(((a, m, orden[p]) for a, m, p in pairs), key=lambda x: x[2])
+
+
+def participants_to_text(pairs) -> tuple:
+    """Inverso de parse_participants: (texto de agente, texto de modelo) para
+    sessions.agent/model. Individual → (None, None)."""
+    grupos = {}
+    for agent, model, pos in pairs:
+        modelos = grupos.setdefault((pos, agent), [])
+        if model:
+            modelos.append(model)
+    if not grupos:
+        return None, None
+    agent_text = ", ".join(agent for _, agent in grupos)
+    if not any(grupos.values()):
+        return agent_text, None
+    return agent_text, ", ".join(f"[{', '.join(ms)}]" for ms in grupos.values())
+
+
+def replace_participants(conn, session_id: int, pairs) -> None:
+    """Único punto de edición de participantes (Fase 10): reescribe
+    session_agents y el texto de `sessions` para que nunca difieran. Conserva
+    added_at de los pares que no cambian. No hace commit: lo hace quien llama."""
+    previos = {
+        (r["agent"], r["model"]): r["added_at"]
+        for r in conn.execute(
+            "SELECT agent, model, added_at FROM session_agents WHERE session_id = ?",
+            (session_id,),
+        )
+    }
+    ahora = now_iso()
+    conn.execute("DELETE FROM session_agents WHERE session_id = ?", (session_id,))
+    for par in pairs:
+        add_participants(conn, session_id, [par], previos.get(par[:2], ahora))
+    agent_text, model_text = participants_to_text(pairs)
+    conn.execute(
+        "UPDATE sessions SET agent = ?, model = ? WHERE id = ?",
+        (agent_text, model_text, session_id),
+    )
+
+
+def parse_or_exit(agent, model, comando: str) -> list:
+    """Pares de un texto agente/modelo; si es ambiguo, avisa y para."""
+    kind, pairs = parse_participants(agent, model)
+    if kind == "ambiguous":
+        print(
+            f'No se pudo interpretar agente/modelo: "{agent or ""}" / "{model or ""}".\n'
+            f"{AMBIGUOUS_HELP.format(comando=comando)}"
+        )
+        sys.exit(1)
+    return pairs
+
+
 def session_label(sess, pairs) -> str:
     """Etiqueta de participantes de una sesión. Con filas en session_agents usa
     esas; si no (sesión no migrada o creada con una versión anterior), muestra el
@@ -647,6 +703,10 @@ def get_open_session(conn: sqlite3.Connection, project_id: int):
         "SELECT * FROM sessions WHERE project_id = ? AND end_at IS NULL",
         (project_id,),
     ).fetchone()
+
+
+def get_session(conn: sqlite3.Connection, session_id: int):
+    return conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
 
 
 # ---------------------------------------------------------------------------
@@ -729,13 +789,7 @@ def cmd_start(args) -> None:
     agent = args.agente or None
     model = args.modelo or None
     # Se valida antes de tocar la BD (incluido el auto-cierre de --force).
-    kind, pairs = parse_participants(agent, model)
-    if kind == "ambiguous":
-        print(
-            f'No se pudo interpretar agente/modelo: "{agent or ""}" / "{model or ""}".\n'
-            f"{AMBIGUOUS_HELP}"
-        )
-        sys.exit(1)
+    pairs = parse_or_exit(agent, model, "cowork start")
 
     with open_db(write=True) as conn:
         project, fuente, marcador_creado = ensure_project(conn)
@@ -785,7 +839,38 @@ def cmd_start(args) -> None:
             )
 
 
+def _end_participants(args):
+    """Participantes indicados en `end`: None = no tocar; lista = reemplazar."""
+    if args.individual:
+        if args.agent is not None or args.model is not None:
+            print("--individual no se combina con --agent ni --model.")
+            sys.exit(1)
+        return []
+    if args.agent is None:
+        if args.model is not None:
+            print(
+                "--model requiere --agent. Para cambiar solo el modelo usa "
+                "'cowork agent edit <n> --model ...'."
+            )
+            sys.exit(1)
+        return None
+    kind, pairs = parse_participants(args.agent, args.model)
+    if not _split_list(args.agent):
+        print("--agent está vacío. Para cerrar sin agentes usa --individual.")
+        sys.exit(1)
+    if kind == "ambiguous":
+        print(
+            "No se pudo interpretar --agent/--model; la sesión sigue abierta.\n"
+            "Con varios agentes, indica un grupo de modelos por agente, en el mismo orden:\n"
+            '  --agent "Claude ai, Hostgator ai" --model "[claude-sonnet-5], [gpt-5.6, grok-4.6]"'
+        )
+        sys.exit(1)
+    return pairs
+
+
 def cmd_end(args) -> None:
+    # Se valida antes de cerrar: ante un error la sesión sigue abierta.
+    nuevos = _end_participants(args)
     with open_db(write=True) as conn:
         project = find_project(conn)
         if not project:
@@ -804,7 +889,10 @@ def cmd_end(args) -> None:
             "UPDATE sessions SET end_at = ?, summary = ? WHERE id = ?",
             (end_ts, summary, open_sess["id"]),
         )
+        if nuevos is not None:
+            replace_participants(conn, open_sess["id"], nuevos)
         conn.commit()
+        open_sess = get_session(conn, open_sess["id"])
 
         mins = net_minutes(conn, open_sess, end=end_ts)
         pausado = paused_minutes(conn, open_sess["id"])
@@ -824,6 +912,146 @@ def cmd_end(args) -> None:
             print("  Aviso    : había una pausa activa; se cerró al terminar la sesión.")
         if summary:
             print(f"  Resumen  : {summary}")
+
+
+def _agent_target(conn, session_id):
+    """Sesión sobre la que actúa `cowork agent`: la de --session o la abierta."""
+    if session_id is not None:
+        sess = get_session(conn, session_id)
+        if not sess:
+            print(f"No existe ninguna sesión con ID {session_id}. Míralo en 'cowork list'.")
+            sys.exit(1)
+        return sess
+
+    project = find_project(conn)
+    if not project:
+        print("No hay proyecto registrado en esta ruta. Indica la sesión con --session <ID>.")
+        sys.exit(1)
+    sess = get_open_session(conn, project["id"])
+    if sess:
+        return sess
+    print("No hay sesión abierta en este proyecto.")
+    ultima = conn.execute(
+        "SELECT id FROM sessions WHERE project_id = ? ORDER BY start_at DESC LIMIT 1",
+        (project["id"],),
+    ).fetchone()
+    if ultima:
+        print(
+            f"  La última sesión es la {ultima['id']}; para usarla agrega "
+            f"--session {ultima['id']}."
+        )
+    sys.exit(1)
+
+
+def _edit_pairs(args, pairs) -> list:
+    """Aplica add/edit/remove a los pares actuales y devuelve los nuevos."""
+    if args.agent_cmd == "add":
+        nombres = _split_list(args.agente)
+        if not nombres:
+            print("El nombre del agente está vacío.")
+            sys.exit(1)
+        agregar = parse_or_exit(args.agente, args.modelo, "cowork agent add")
+        for nombre, modelo, _ in agregar:
+            # Sin distinguir mayúsculas: 'claude ai' suma modelos a 'Claude ai'.
+            igual = [p for p in pairs if p[0].lower() == nombre.lower()]
+            if not igual:
+                pairs = pairs + [(nombre, modelo, max((p[2] for p in pairs), default=0) + 1)]
+                continue
+            agente, _, pos = igual[0]
+            if modelo is None or any(p[1] == modelo and p[2] == pos for p in igual):
+                detalle = f" con el modelo '{modelo}'" if modelo else ""
+                print(f"Ya estaba: '{agente}'{detalle}.")
+                continue
+            pairs = [p for p in pairs if p != (agente, None, pos)] + [(agente, modelo, pos)]
+        return renumber(pairs)
+
+    # edit / remove: el agente se elige por su número.
+    grupo = [p for p in pairs if p[2] == args.numero]
+    if not grupo:
+        print(f"No hay agente número {args.numero} en la sesión. Míralos con 'cowork agent list'.")
+        sys.exit(1)
+    agente = grupo[0][0]
+    modelos = [m for _, m, _ in grupo]
+
+    if args.agent_cmd == "remove":
+        if args.model is None:
+            modelos = []
+        else:
+            quitar = _clean(args.model)
+            if quitar not in modelos:
+                print(f"'{agente}' no tiene el modelo '{quitar}'.")
+                sys.exit(1)
+            modelos = [m for m in modelos if m != quitar] or [None]
+    else:
+        if args.name is None and args.model is None:
+            print("Indica qué cambiar: --name y/o --model.")
+            sys.exit(1)
+        if args.name is not None:
+            nombres = _split_list(args.name)
+            if len(nombres) != 1:
+                print("--name debe ser un solo nombre de agente, sin comas.")
+                sys.exit(1)
+            agente = nombres[0]
+            if any(p[0].lower() == agente.lower() and p[2] != args.numero for p in pairs):
+                print(f"El agente '{agente}' ya está en la sesión con otro número.")
+                sys.exit(1)
+        if args.model is not None:
+            modelos = [m for _, m, _ in parse_or_exit(agente, args.model, "cowork agent set")]
+
+    otros = [p for p in pairs if p[2] != args.numero]
+    return renumber(otros + [(agente, m, args.numero) for m in modelos])
+
+
+def cmd_agent(args) -> None:
+    """Fase 10: consulta y edita los agentes de una sesión abierta o cerrada."""
+    accion = args.agent_cmd
+    with open_db(write=accion != "list") as conn:
+        sess = _agent_target(conn, args.session)
+        project = conn.execute(
+            "SELECT name FROM projects WHERE id = ?", (sess["project_id"],)
+        ).fetchone()
+        filas = participants_of(conn, sess["id"])
+        antes = session_label(sess, filas)
+        # Sesión sin filas (no migrada): se parte del texto de `sessions`.
+        kind, pairs = ("", filas) if filas else parse_participants(sess["agent"], sess["model"])
+
+        inicio = parse_iso(sess["start_at"]).strftime("%Y-%m-%d %H:%M")
+        estado = "cerrada" if sess["end_at"] else "abierta"
+        cabecera = f"Sesión {sess['id']} · {project['name']} · {inicio} ({estado})"
+
+        if accion == "list":
+            print(cabecera)
+            if not pairs:
+                print(f"  {antes}" + (" (texto ambiguo)" if kind == "ambiguous" else ""))
+            for pos in dict.fromkeys(p for _, _, p in pairs):
+                print(f"  {pos}. {fmt_participants([p for p in pairs if p[2] == pos])}")
+            return
+
+        if accion == "clear":
+            nuevos = []
+        elif accion == "set":
+            if not _split_list(args.agente):
+                print("El agente está vacío. Para dejarla sin agentes usa 'cowork agent clear'.")
+                sys.exit(1)
+            nuevos = parse_or_exit(args.agente, args.modelo, "cowork agent set")
+        elif kind == "ambiguous":
+            print(
+                f"El texto de la sesión {sess['id']} es ambiguo: {antes}.\n"
+                f"  Usa 'cowork agent set' o 'cowork agent clear' para definir sus agentes."
+            )
+            sys.exit(1)
+        else:
+            nuevos = _edit_pairs(args, pairs)
+
+        # Se escribe aunque los pares coincidan si el texto de
+        # `sessions` difiere (p. ej. por una edición manual de la BD).
+        texto = parse_participants(sess["agent"], sess["model"])
+        if nuevos == filas and texto[0] != "ambiguous" and texto[1] == nuevos:
+            print(f"{cabecera}\n  Sin cambios: {antes}")
+            return
+        replace_participants(conn, sess["id"], nuevos)
+        conn.commit()
+        print(f"{cabecera}\n  Antes   : {antes}\n  Después : {fmt_participants(nuevos)}")
 
 
 def cmd_pause(args) -> None:
@@ -1327,7 +1555,32 @@ def build_parser() -> argparse.ArgumentParser:
     # end
     p_end = sub.add_parser("end", help="Cierra la sesión abierta.")
     p_end.add_argument("resumen", nargs="?", default=None, help="Resumen de lo trabajado.")
+    p_end.add_argument("--agent", default=None, help="Reemplaza los agentes de la sesión al cerrar (mismo formato que start).")
+    p_end.add_argument("--model", default=None, help="Modelo(s) de --agent.")
+    p_end.add_argument("--individual", action="store_true", help="Cierra la sesión sin agentes (trabajo solo-humano).")
     p_end.set_defaults(func=cmd_end)
+
+    # agent
+    p_agent = sub.add_parser("agent", help="Consulta o edita los agentes/modelos de una sesión.")
+    ag_sub = p_agent.add_subparsers(dest="agent_cmd", required=True)
+    comun = argparse.ArgumentParser(add_help=False)
+    comun.add_argument("--session", type=int, default=None, metavar="ID", help="Sesión a usar, abierta o cerrada (ID de 'cowork list'). Por defecto, la abierta.")
+    ag_sub.add_parser("list", parents=[comun], help="Muestra los agentes numerados.")
+    p_add = ag_sub.add_parser("add", parents=[comun], help="Agrega un agente, o modelos a uno que ya está.")
+    p_add.add_argument("agente", help="Nombre del agente.")
+    p_add.add_argument("modelo", nargs="?", default=None, help="Modelo(s), separados por coma.")
+    p_edit = ag_sub.add_parser("edit", parents=[comun], help="Cambia el nombre y/o los modelos de un agente.")
+    p_edit.add_argument("numero", type=int, help="Número del agente en 'cowork agent list'.")
+    p_edit.add_argument("--name", default=None, help="Nombre nuevo.")
+    p_edit.add_argument("--model", default=None, help='Modelo(s) nuevos, separados por coma ("" = sin modelo).')
+    p_remove = ag_sub.add_parser("remove", parents=[comun], help="Quita un agente, o solo uno de sus modelos.")
+    p_remove.add_argument("numero", type=int, help="Número del agente en 'cowork agent list'.")
+    p_remove.add_argument("--model", default=None, help="Quita solo este modelo.")
+    p_set = ag_sub.add_parser("set", parents=[comun], help="Reemplaza todos los agentes (mismo formato que start).")
+    p_set.add_argument("agente", help='Agente(s), ej: "Claude ai, Hostgator ai".')
+    p_set.add_argument("modelo", nargs="?", default=None, help='Modelo(s), ej: "[m1], [m2, m3]".')
+    ag_sub.add_parser("clear", parents=[comun], help="Quita todos los agentes: la sesión queda individual.")
+    p_agent.set_defaults(func=cmd_agent)
 
     # pause / resume
     p_pause = sub.add_parser("pause", help="Pausa la sesión abierta (el tiempo pausado no cuenta).")
