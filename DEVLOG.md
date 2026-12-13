@@ -5,6 +5,26 @@ Archivo muestra lo más actual al inicio.
 
 ---
 
+## 2026-12-12 | Sesión 15 | Fase 11 — Pruebas automatizadas
+
+### Implementado
+
+- Suite con `unittest` (biblioteca estándar; se descartó `pytest` por la regla de no añadir
+  dependencias). 99 pruebas: sesiones, pausas, BD y migración de esquema, identidad, reportes,
+  export, `migrate agents`, edición de agentes, parser y versión.
+- `tests/helpers.py`: entorno aislado por prueba con carpetas, BD, remoto git y reloj simulados.
+  `test_agents.py` pasa a usarlo. La suite baja de unos 30 s (52 pruebas) a unos 6 s (99).
+- Guía `docs/guides/automated-tests.md`: configurar, ejecutar, crear, modificar y leer fallos.
+
+### Verificación
+
+- La BD real no cambia al ejecutar la suite (mismo hash antes y después).
+- Se introdujeron 13 fallos a propósito en una copia de `cowork.py`. Uno no se detectaba
+  (`start --force` sin cerrar la pausa activa); se reforzó la prueba y ahora se detectan los 13.
+- No aparecieron errores en `cowork.py`; no se modificó.
+
+---
+
 ## 2026-12-12 | Sesión 15 | Fase 10 — Edición de los agentes de una sesión
 
 ### Análisis previo

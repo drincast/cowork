@@ -3,8 +3,9 @@
 Guías de **prueba manual / exploratoria** de cowork. Se ejecutan a mano para
 ver el comportamiento real en un entorno aislado.
 
-> **No son la suite automatizada.** Las pruebas automatizadas (con `pytest`,
-> previstas en la Fase 5) vivirán en la carpeta `tests/` en la raíz del repo.
+> **No son la suite automatizada.** Las pruebas automatizadas (con `unittest`)
+> están en la carpeta `tests/` en la raíz del repo; ver la guía
+> [`automated-tests.md`](../guides/automated-tests.md).
 > Estas guías de `docs/manual-tests/` son complementarias: sirven para
 > entender y verificar a mano, no garantizan que "toda la app funcione".
 

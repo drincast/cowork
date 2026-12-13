@@ -260,6 +260,7 @@ python cowork.py init --db-path "D:\datos\worklog.db"  # crea la BD en la ruta i
 - [`USAGE.md`](USAGE.md) — guía breve para registrar el tiempo con cowork (para el agente).
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — diseño del sistema y decisiones técnicas.
 - [`docs/PLAN.md`](docs/PLAN.md) — plan de ejecución por fases con checklist de progreso.
+- [`docs/guides/automated-tests.md`](docs/guides/automated-tests.md) — cómo ejecutar, crear y modificar las pruebas automatizadas, paso a paso.
 - [`docs/manual-tests/`](docs/manual-tests/) — guías de prueba manual en entorno aislado.
 - [`AGENTS.md`](AGENTS.md) — instrucciones para el agente de código.
 - [`DEVLOG.md`](DEVLOG.md) — registro de desarrollo sesión a sesión.
@@ -279,7 +280,8 @@ python cowork.py init --db-path "D:\datos\worklog.db"  # crea la BD en la ruta i
 - **Fase 8 completada** — versión visible (`--version`, `-h` y `status` muestran `cowork version 0.2.0`); versión dinámica en `pyproject.toml` desde `cowork.__version__`.
 - **Fase 9 completada** — registro estructurado de agentes/modelos por sesión (tabla `session_agents`), `cowork migrate agents`, reparto de tiempo por modelo en `report --model` (versión 0.3.0).
 - **Fase 10 completada** — edición de los agentes de una sesión, abierta o cerrada (`cowork agent`, `end --individual`, `end --agent`) y guía de actualización (versión 0.4.0).
-- Siguiente: Fase 11 (pruebas automatizadas). La publicación en PyPI es la Fase 14 (ver `docs/PLAN.md`).
+- **Fase 11 completada** — suite de pruebas automatizadas con `unittest` (`python -m unittest discover tests`).
+- Siguiente: Fase 12 (normalización de agentes y modelos). La publicación en PyPI es la Fase 14 (ver `docs/PLAN.md`).
 
 ---
 
