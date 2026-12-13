@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -18,7 +19,7 @@ from pathlib import Path
 # Fuente única de verdad de la versión (Fase 8). pyproject.toml la lee de aquí
 # vía version = {attr = "cowork.__version__"}; al liberar una versión nueva
 # solo se edita esta línea.
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 # Versión del esquema de la BD (Fase 9), guardada en PRAGMA user_version.
 # Si la BD trae un esquema más nuevo que este, los comandos que escriben paran.
@@ -365,6 +366,45 @@ def find_marker(start: str):
             except (json.JSONDecodeError, OSError):
                 return None, None
     return None, None
+
+
+def home_warning():
+    """Aviso si el proyecto actual sería la carpeta personal del usuario, o None
+    (Fase 11.5). Un marcador ahí lo heredaría todo lo que cuelga de ella."""
+    home = Path.home().resolve()
+    path = Path(current_path())
+    marker = home / MARKER_NAME
+    if path == home:
+        msg = (
+            f"Estás en tu carpeta personal ({home}), que no es un proyecto.\n"
+            f"  · Entra en la carpeta del proyecto y ejecuta cowork desde ahí."
+        )
+        if marker.is_file():
+            msg += f"\n  · Borra este archivo, que no debería existir: {marker}"
+        return msg
+    _, found = find_marker(str(path))
+    if found and found.parent == home:
+        return (
+            f"Esta carpeta no tiene su propio {MARKER_NAME} y usaría el de tu carpeta "
+            f"personal, que no es un proyecto.\n"
+            f"  · Borra este archivo y vuelve a intentarlo: {marker}"
+        )
+    return None
+
+
+def stop_if_home() -> None:
+    """Para `init` y `start`: avisa y para antes de escribir nada."""
+    msg = home_warning()
+    if msg:
+        print(msg)
+        sys.exit(1)
+
+
+def warn_if_home() -> None:
+    """Para los comandos de consulta: avisa y continúa."""
+    msg = home_warning()
+    if msg:
+        print(f"Aviso: {msg}", file=sys.stderr)
 
 
 def write_marker(directory: str, uid: str, name: str) -> Path:
@@ -714,6 +754,7 @@ def get_session(conn: sqlite3.Connection, session_id: int):
 # ---------------------------------------------------------------------------
 
 def cmd_init(args) -> None:
+    stop_if_home()   # antes de guardar la ruta o crear la BD
     # --db-path: persiste la ubicación de la BD en config.json antes de crearla,
     # para elegir dónde vivirá (p. ej. disco externo) en un solo paso.
     if getattr(args, "db_path", None):
@@ -790,6 +831,7 @@ def cmd_start(args) -> None:
     model = args.modelo or None
     # Se valida antes de tocar la BD (incluido el auto-cierre de --force).
     pairs = parse_or_exit(agent, model, "cowork start")
+    stop_if_home()
 
     with open_db(write=True) as conn:
         project, fuente, marcador_creado = ensure_project(conn)
@@ -923,6 +965,7 @@ def _agent_target(conn, session_id):
             sys.exit(1)
         return sess
 
+    warn_if_home()
     project = find_project(conn)
     if not project:
         print("No hay proyecto registrado en esta ruta. Indica la sesión con --session <ID>.")
@@ -1107,6 +1150,7 @@ def cmd_resume(args) -> None:
 
 def cmd_status(args) -> None:
     print(f"cowork version {__version__}")
+    warn_if_home()
     with open_db() as conn:
         project = find_project(conn)
         if not project:
@@ -1125,6 +1169,7 @@ def cmd_status(args) -> None:
                 mins = net_minutes(conn, last_sess)
                 print(f"Última sesión: {started} ({mins:.1f} min)")
             print(db_summary_line())
+            warn_foreign_worklog(conn, project)
             return
 
         started = parse_iso(open_sess["start_at"]).strftime("%Y-%m-%d %H:%M")
@@ -1148,9 +1193,11 @@ def cmd_status(args) -> None:
         if pausado > 0:
             print(f"Pausado acumulado : {fmt_duration(pausado)}")
         print(db_summary_line())
+        warn_foreign_worklog(conn, project)
 
 
 def cmd_list(args) -> None:
+    warn_if_home()
     with open_db() as conn:
         project = find_project(conn)
         if not project:
@@ -1190,6 +1237,7 @@ def cmd_list(args) -> None:
 def cmd_report(args) -> None:
     with open_db() as conn:
         if getattr(args, "this", False):
+            warn_if_home()
             project = find_project(conn)
             if not project:
                 print("No hay proyecto registrado en esta ruta.")
@@ -1202,6 +1250,7 @@ def cmd_report(args) -> None:
 
             if not rows:
                 print(f"Proyecto: {project['name']}\nNo hay sesiones cerradas para reportar.")
+                warn_foreign_worklog(conn, project)
                 return
 
             total_n = len(rows)
@@ -1316,7 +1365,79 @@ def cmd_report(args) -> None:
         )
 
 
+# Primera parte de la línea que `export` escribe en la cabecera; identifica los
+# archivos generados por cowork. Si cambia, los exports anteriores dejan de
+# reconocerse como propios.
+EXPORT_SIGNATURE = "> Generado por `cowork export`"
+
+
+def is_cowork_export(path: Path) -> bool:
+    """True si el archivo lo generó `cowork export`. Si no se puede leer, False:
+    ante la duda no se reemplaza."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return any(line.startswith(EXPORT_SIGNATURE) for line in text.splitlines())
+
+
+def warn_foreign_worklog(conn, project) -> None:
+    """Avisa si el proyecto no tiene sesiones cerradas pero sí un WORKLOG.md ajeno."""
+    cerradas = conn.execute(
+        "SELECT COUNT(*) FROM sessions WHERE project_id = ? AND end_at IS NOT NULL",
+        (project["id"],),
+    ).fetchone()[0]
+    worklog = Path(current_path()) / "WORKLOG.md"
+    if not cerradas and worklog.is_file() and not is_cowork_export(worklog):
+        print(
+            "Aviso: hay un WORKLOG.md que no generó cowork; "
+            "su historial no está en la BD.",
+            file=sys.stderr,
+        )
+
+
+def backup_file(path: Path) -> Path:
+    """Copia `path` a <archivo>.bak-AAAAMMDD-HHMMSS. Nunca pisa otra copia: si el
+    nombre ya existe, falla con FileExistsError."""
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    dest = path.with_name(f"{path.name}.bak-{stamp}")
+    with open(path, "rb") as src, open(dest, "xb") as dst:
+        shutil.copyfileobj(src, dst)
+    return dest
+
+
+def protect_export_target(out_path: Path, total_sessions: int, force: bool) -> None:
+    """Evita que `export` borre un historial (Fase 11.5). Solo se reemplaza sin más
+    un archivo propio y con sesiones que escribir; en otro caso avisa y para o, con
+    force, guarda antes una copia."""
+    if out_path.is_dir():
+        print(f"'{out_path}' es una carpeta; indica un archivo en --path.")
+        sys.exit(1)
+    if not out_path.exists():
+        return
+    if not is_cowork_export(out_path):
+        motivo = "no lo generó cowork"
+    elif total_sessions == 0:
+        motivo = "quedaría vacío: el proyecto no tiene sesiones cerradas en la BD"
+    else:
+        return
+    if not force:
+        print(
+            f"No se exportó. '{out_path}' ya existe y {motivo}.\n"
+            f"  · Para exportar a otro archivo: cowork export --path <ruta>\n"
+            f"  · Para reemplazarlo, guardando antes una copia: agrega --force"
+        )
+        sys.exit(1)
+    try:
+        copia = backup_file(out_path)
+    except OSError as e:
+        print(f"No se exportó: no se pudo guardar la copia de '{out_path}' ({e}).")
+        sys.exit(1)
+    print(f"Copia del archivo anterior: {copia}")
+
+
 def cmd_export(args) -> None:
+    warn_if_home()
     path = current_path()
     with open_db() as conn:
         project = find_project(conn)
@@ -1336,6 +1457,7 @@ def cmd_export(args) -> None:
     out_path = Path(args.path) if args.path else Path(path) / "WORKLOG.md"
 
     total_sessions = len(sessions)
+    protect_export_target(out_path, total_sessions, args.force)
     total_mins = sum(netos.values())
     ultima = (
         parse_iso(sessions[0]["start_at"]).strftime("%Y-%m-%d %H:%M")
@@ -1345,7 +1467,7 @@ def cmd_export(args) -> None:
     lines = [
         f"# WORKLOG — {project['name']}",
         "",
-        f"> Generado por `cowork export` el {now_iso()}.",
+        f"{EXPORT_SIGNATURE} el {now_iso()}.",
         "> Vista derivada de la base de datos; no editar a mano.",
         "",
         "## Totales",
@@ -1612,6 +1734,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_export = sub.add_parser("export", help="Genera WORKLOG.md del proyecto actual desde la BD.")
     p_export.add_argument("--md", action="store_true", help="Formato Markdown (por defecto).")
     p_export.add_argument("--path", default=None, help="Ruta de salida (default: <proyecto>/WORKLOG.md).")
+    p_export.add_argument("--force", action="store_true", help="Reemplaza un archivo que no generó cowork, o que quedaría vacío; guarda antes una copia.")
     p_export.set_defaults(func=cmd_export)
 
     # migrate

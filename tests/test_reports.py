@@ -1,8 +1,9 @@
 """Pruebas de report, export y migrate agents."""
 
 import unittest
+from unittest import mock
 
-from helpers import CoworkTestCase
+from helpers import CoworkTestCase, cowork
 
 
 class ReportTest(CoworkTestCase):
@@ -75,6 +76,108 @@ class ExportTest(CoworkTestCase):
         self.run_ok("export", "--path", str(self.tmp / "salida.md"))
         self.assertTrue((self.tmp / "salida.md").exists())
         self.assertFalse((self.cwd / "WORKLOG.md").exists())
+
+
+class ExportProtegidoTest(CoworkTestCase):
+    """Fase 11.5: export no borra un historial que no generó."""
+
+    AJENO = "# WORKLOG\n\nHistorial escrito a mano con `cowork export` en el texto.\n"
+
+    def setUp(self):
+        super().setUp()
+        self.run_ok("init", "Prueba")
+        self.worklog = self.cwd / "WORKLOG.md"
+
+    def texto(self):
+        return self.worklog.read_text(encoding="utf-8")
+
+    def copias(self):
+        return list(self.cwd.glob("*.bak-*"))
+
+    def escribir_ajeno(self):
+        self.worklog.write_text(self.AJENO, encoding="utf-8")
+
+    def test_no_existe_se_crea_aunque_no_haya_sesiones(self):
+        self.run_ok("export")
+        self.assertIn("- Sesiones: 0", self.texto())
+
+    def test_propio_con_sesiones_se_actualiza_sin_copia(self):
+        self.session()
+        self.run_ok("export")
+        self.session()
+        for flags in ([], ["--force"]):
+            with self.subTest(flags=flags):
+                self.run_ok("export", *flags)
+                self.assertIn("- Sesiones: 2", self.texto())
+                self.assertEqual(self.copias(), [])
+
+    def test_propio_sin_sesiones_para(self):
+        self.session()
+        self.run_ok("export")
+        self.execute("DELETE FROM session_agents")
+        self.execute("DELETE FROM sessions")
+        antes = self.texto()
+        self.assertIn("quedaría vacío", self.run_error("export"))
+        self.assertEqual(self.texto(), antes)
+        self.run_ok("export", "--force")
+        self.assertEqual(self.copias()[0].read_text(encoding="utf-8"), antes)
+
+    def test_ajeno_para_con_y_sin_sesiones(self):
+        self.escribir_ajeno()
+        for _ in range(2):
+            out = self.run_error("export")
+            self.assertIn("no lo generó cowork", out)
+            self.assertIn("--force", out)
+            self.assertEqual(self.texto(), self.AJENO)
+            self.session()
+        self.assertEqual(self.copias(), [])
+
+    def test_ajeno_en_otra_codificacion_para(self):
+        contenido = "Sesión\n".encode("utf-16")
+        self.worklog.write_bytes(contenido)
+        self.run_error("export")
+        self.assertEqual(self.worklog.read_bytes(), contenido)
+
+    def test_path_tambien_esta_protegido(self):
+        destino = self.tmp / "notas.md"
+        destino.write_text(self.AJENO, encoding="utf-8")
+        self.session()
+        self.run_error("export", "--path", str(destino))
+        self.assertEqual(destino.read_text(encoding="utf-8"), self.AJENO)
+        self.assertIn("es una carpeta", self.run_error("export", "--path", str(self.tmp)))
+
+    def test_force_guarda_copia_y_reemplaza(self):
+        self.escribir_ajeno()
+        self.session()
+        self.run_ok("export", "--force")
+        self.assertIn("- Sesiones: 1", self.texto())
+        copia, = self.copias()
+        self.assertRegex(copia.name, r"^WORKLOG\.md\.bak-\d{8}-\d{6}$")
+        self.assertEqual(copia.read_text(encoding="utf-8"), self.AJENO)
+
+    def test_sin_copia_no_reemplaza(self):
+        self.escribir_ajeno()
+        with mock.patch.object(cowork, "backup_file", side_effect=FileExistsError("x")):
+            self.assertIn("no se pudo guardar la copia", self.run_error("export", "--force"))
+        self.assertEqual(self.texto(), self.AJENO)
+
+    def test_status_y_report_avisan_de_historial_ajeno(self):
+        aviso = "su historial no está en la BD"
+        comandos = (["status"], ["report", "--this"])
+        for c in comandos:                       # sin WORKLOG.md
+            self.assertNotIn(aviso, self.run_ok(*c))
+        self.escribir_ajeno()
+        for c in comandos:
+            self.assertIn(aviso, self.run_ok(*c))
+        self.run_ok("start")                     # abierta: aún sin cerradas
+        self.assertIn(aviso, self.run_ok("status"))
+        self.run_ok("end")
+        for c in comandos:                       # ya hay sesiones cerradas
+            self.assertNotIn(aviso, self.run_ok(*c))
+
+    def test_status_no_avisa_de_un_export_propio(self):
+        self.run_ok("export")
+        self.assertNotIn("Aviso", self.run_ok("status"))
 
 
 class MigrateTest(CoworkTestCase):

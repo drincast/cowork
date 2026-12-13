@@ -5,6 +5,32 @@ Archivo muestra lo más actual al inicio.
 
 ---
 
+## 2026-12-12 | Sesión 16 | Fase 11.5 — Protección del export y de la carpeta personal
+
+### Implementado
+
+- `cowork export` avisa y para si el destino no lo generó cowork, o si quedaría vacío por no haber
+  sesiones cerradas. `--force` lo reemplaza y guarda antes una copia; si la copia falla, no
+  reemplaza. La copia solo se hace en esos dos casos, no al actualizar un export propio.
+- Un archivo es propio si una línea **empieza** por la firma del export. Buscar la frase en
+  cualquier parte daría por propio un documento que solo la mencione, como `docs/PLAN.md`.
+- `status` y `report --this` avisan de un `WORKLOG.md` ajeno cuando no hay sesiones cerradas.
+- `init` y `start` paran en la carpeta personal o con su marcador; las consultas solo avisan.
+- Versión 0.4.1, sin cambios de esquema.
+
+### Verificación
+
+- `python -m unittest discover tests`: 115 pruebas (16 nuevas). Se introdujeron 11 fallos a
+  propósito en una copia y se detectan todos.
+- Los dos casos de origen, repetidos sobre una copia de la BD: el `WORKLOG.md` de
+  `iachatexporter-extension` ya no se pierde y `start` para en `C:\Users\Ruben`.
+
+### Pendiente
+
+- Limpieza opcional: borrar `C:\Users\Ruben\.cowork` y el proyecto "Ruben" (0 sesiones) de la BD.
+
+---
+
 ## 2026-12-12 | Sesión 15 | Fase 11 — Pruebas automatizadas
 
 ### Implementado

@@ -19,7 +19,7 @@
 - [x] **Fase 9** — Registro estructurado de agentes/modelos por sesión (multi-agente) · completada en sesión 14 (2026-10-19)
 - [x] **Fase 10** — Edición de los agentes de una sesión · completada en sesión 15 (2026-12-12)
 - [x] **Fase 11** — Pruebas automatizadas · completada en sesión 15 (2026-12-12)
-- [ ] **Fase 11.5** — Protección del export y de la carpeta personal
+- [x] **Fase 11.5** — Protección del export y de la carpeta personal · completada en sesión 16 (2026-12-12)
 - [ ] **Fase 12** — Normalización de agentes y modelos (tablas + FK)
 - [ ] **Fase 13** — Extras
 - [ ] **Fase 14** — Publicación en PyPI (final)
@@ -409,7 +409,7 @@ si se rompe a propósito un comportamiento cubierto.
 
 ## Fase 11.5 — Protección del export y de la carpeta personal
 
-**Estado:** ⬜ Pendiente (análisis 2026-12-12) · sin cambios de esquema · sube a **v0.4.1**
+**Estado:** ✅ Completada (2026-12-12) · sin cambios de esquema · sube a **v0.4.1**
 
 **Objetivo:** que cowork no pueda borrar un historial que no generó ni registrar tiempo en un
 proyecto equivocado. Va antes de la Fase 12 porque evita perder datos.
@@ -433,13 +433,13 @@ se encontraron dos problemas:
 | lo generó cowork y no hay sesiones | Avisa y para |
 | no lo generó cowork | Avisa y para |
 
-- [ ] Aplicar la tabla en `cmd_export`. Un archivo es propio si contiene la línea
+- [x] Aplicar la tabla en `cmd_export`. Un archivo es propio si contiene la línea
       ``Generado por `cowork export` `` que ya se escribe.
-- [ ] `export --force`: lo reemplaza, guardando antes una copia `<archivo>.bak-AAAAMMDD-HHMMSS`.
+- [x] `export --force`: lo reemplaza, guardando antes una copia `<archivo>.bak-AAAAMMDD-HHMMSS`.
 
 ### Mensaje más claro
 
-- [ ] Si el proyecto no tiene sesiones cerradas y hay un `WORKLOG.md` que no generó cowork,
+- [x] Si el proyecto no tiene sesiones cerradas y hay un `WORKLOG.md` que no generó cowork,
       `status` y `report --this` avisan de que ese historial no está en la BD.
 
 ### La carpeta personal no es un proyecto
@@ -448,19 +448,19 @@ La carpeta personal es la del usuario que ejecuta cowork, obtenida con `Path.hom
 ruta fija. **Decidido:** avisar y parar, en vez de ignorar el marcador en silencio: un `.cowork`
 que existe pero no hace nada sería una regla oculta. `find_marker()` no cambia.
 
-- [ ] `init` (también con `--link`) y `start` avisan y paran en dos casos: si se ejecutan justo en
+- [x] `init` (también con `--link`) y `start` avisan y paran en dos casos: si se ejecutan justo en
       la carpeta personal, o si el marcador encontrado es el de esa carpeta. El mensaje indica
       qué archivo borrar. Un proyecto con su propio `.cowork` no se ve afectado.
-- [ ] `init --db-path` lo valida antes de guardar la ruta o crear la BD.
-- [ ] `status` y los demás comandos de consulta muestran el aviso, pero no paran.
+- [x] `init --db-path` lo valida antes de guardar la ruta o crear la BD.
+- [x] `status` y los demás comandos de consulta muestran el aviso, pero no paran.
 - [ ] Limpieza opcional, con OK del usuario: borrar `C:\Users\Ruben\.cowork` y el proyecto
       "Ruben" de la BD.
 
 ### Pruebas y documentación
 
-- [ ] Pruebas con `CoworkTestCase`: cada fila de la tabla, `--force` con su copia, los avisos, y
+- [x] Pruebas con `CoworkTestCase`: cada fila de la tabla, `--force` con su copia, los avisos, y
       la carpeta personal con y sin marcador previo.
-- [ ] README (`export --force`), `ARCHITECTURE.md` (§7, §8 y §11.3) y DEVLOG.
+- [x] README (`export --force`), `ARCHITECTURE.md` (§7, §8 y §11.3) y DEVLOG.
 
 **Criterio de aceptación:** ningún `export` sin `--force` reemplaza un archivo que cowork no
 generó; ningún `start` registra tiempo en un proyecto identificado por el marcador de la carpeta

@@ -192,12 +192,14 @@ Esto resuelve el escenario que en el sistema Markdown actual produciría duracio
 | `cowork list [-n N]` | Últimas N sesiones del proyecto actual. |
 | `cowork report [--project] [--month] [--model [--full]]` | Agregados de tiempo por proyecto, modelo y/o mes. Por modelo, reparto igual (o completo con `--full`). |
 | `cowork migrate agents [--apply]` | Migra `sessions.agent`/`model` a `session_agents`. Sin `--apply` solo muestra el resultado; con `--apply` hace copia de seguridad y migra. Idempotente. |
-| `cowork export [--md] [--path RUTA]` | Genera `WORKLOG.md` en el proyecto desde la BD. A demanda. |
+| `cowork export [--md] [--path RUTA] [--force]` | Genera `WORKLOG.md` en el proyecto desde la BD. A demanda. No reemplaza un archivo ajeno o que quedaría vacío, salvo `--force` (guarda antes una copia). Ver §8. |
 
 Notas de comportamiento:
 
 - `start` funciona **sin `init` previo**: en una ruta nueva crea el proyecto automáticamente usando el nombre del directorio. `init` solo sirve para asignar un nombre distinto al del directorio.
 - El proyecto se identifica por la **ruta absoluta** desde donde se ejecuta el comando. **(Superado en Fase 2.5 — ver §11:** la ruta deja de ser la clave; la identidad pasa a un `uid` estable resuelto por capas, para que el mismo proyecto cuente igual desde otro equipo, disco o usuario.)
+- `init` y `start` avisan y paran si el proyecto sería la carpeta personal del usuario (§11.3).
+- `status` y `report --this` avisan si el proyecto no tiene sesiones cerradas y hay un `WORKLOG.md` que no generó cowork: ese historial no está en la BD.
 - El autor por defecto es **drincast** (configurable en fase futura).
 
 ---
@@ -213,6 +215,17 @@ Notas de comportamiento:
 Diferencia esencial: el Markdown es **derivado de SQLite**, no editado a mano. La BD central permite además consultas que el Markdown nunca pudo dar (tiempo por modelo, por mes, por proyecto).
 
 El export es **a demanda**: se ejecuta solo cuando el usuario lo requiere con `cowork export`. Nunca automático tras `end`. La base SQLite es siempre la fuente de verdad; el `WORKLOG.md` se genera cuando se quiere una vista versionable en el repo.
+
+**Protección del destino (Fase 11.5),** también con `--path`:
+
+| El archivo de destino... | Comportamiento |
+|---|---|
+| no existe | Se crea |
+| lo generó cowork y hay sesiones cerradas | Se actualiza |
+| lo generó cowork y no hay sesiones cerradas | Avisa y para |
+| no lo generó cowork | Avisa y para |
+
+Un archivo es propio si tiene una línea que empieza por ``> Generado por `cowork export` `` (constante `EXPORT_SIGNATURE`); si no se puede leer, se trata como ajeno. En los dos casos que paran, `--force` lo reemplaza tras guardar una copia `<archivo>.bak-AAAAMMDD-HHMMSS`; si la copia falla, no se reemplaza.
 
 ---
 
@@ -265,6 +278,8 @@ La clave del proyecto deja de ser la ruta. Se resuelve en este orden (gana la pr
 1. **Marcador `.cowork`** en la carpeta del proyecto (se busca subiendo directorios). JSON con `id` + `name`. Viaja *dentro del proyecto* → inmune a ruta, letra de unidad, equipo, usuario y SO. Lo crea `init`/`start`.
 2. **URL del remoto Git** (normalizada), si es repo con `origin` y no hay marcador: identidad automática, cero fricción para el caso dev típico.
 3. **Ruta absoluta** como último recurso, con aviso de "identidad no portable".
+
+**La carpeta personal no es un proyecto (Fase 11.5).** Como el marcador se busca hacia arriba, uno en `Path.home()` lo heredarían todos los proyectos de dentro sin marcador propio. `init` (también `--link` y `--db-path`) y `start` avisan y paran, antes de escribir nada, si se ejecutan en esa carpeta o si el marcador encontrado es el suyo. Las consultas avisan y continúan. Se prefirió avisar a ignorar el marcador en silencio, que sería una regla oculta: `find_marker()` no cambia.
 
 Sobre el `uid`: se almacena un **UUID4 completo** (único garantizado a cualquier escala) y en pantalla se muestra solo un **prefijo corto**. No se usa un UUID corto como clave porque a gran escala produce colisiones (problema del cumpleaños).
 

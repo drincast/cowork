@@ -36,7 +36,7 @@ tests/
 ├── test_participants.py   # interpretación del texto agente/modelo
 ├── test_reports.py        # report, export, migrate agents
 ├── test_database.py       # ubicación de la BD, BD ausente, migración del esquema
-├── test_identity.py       # marcador .cowork, remoto git, ruta
+├── test_identity.py       # marcador .cowork, remoto git, ruta, carpeta personal
 └── test_version.py        # versión visible y programa como proceso real
 ```
 
@@ -83,7 +83,7 @@ Resultado correcto:
 
 ```
 ----------------------------------------------------------------------
-Ran 99 tests in 6.443s
+Ran 115 tests in 6.894s
 
 OK
 ```
